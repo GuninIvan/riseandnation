@@ -138,12 +138,6 @@ select{font:inherit;font-size:15px;min-height:36px;border-radius:8px;background:
 <script type="module">
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { Sky } from 'three/addons/objects/Sky.js';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ======================= ШУМ И СЛУЧАЙНОСТЬ (детерминированные) =======================
 function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -301,9 +295,9 @@ const stage = document.getElementById('stage');
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 const MOBILE = matchMedia('(max-width:760px),(pointer:coarse) and (max-width:1100px)').matches;
 renderer.setPixelRatio(Math.min(devicePixelRatio, MOBILE ? 1.5 : 2)); renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.68;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 stage.appendChild(renderer.domElement);
-const scene = new THREE.Scene(), fx = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xc4d0d8, 0.0026); fx.fog = scene.fog;
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xcfdde2); scene.fog = new THREE.Fog(0xcfdde2, 120, 230);
 const camera = new THREE.PerspectiveCamera(34, innerWidth / innerHeight, 0.5, 400);
 const CAM_OFF = new THREE.Vector3(0, 52, 44);
 camera.position.copy(CAM_OFF).multiplyScalar(1.9);
@@ -311,29 +305,15 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableRotate = false; controls.screenSpacePanning = false; controls.enableDamping = true; controls.minDistance = 30; controls.maxDistance = 170;
 controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
 controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN };
-scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x5a5236, 0.55));
-const sun = new THREE.DirectionalLight(0xfff0d8, 3.2); sun.castShadow = true;
-sun.shadow.mapSize.set(MOBILE ? 1536 : 4096, MOBILE ? 1536 : 4096); Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 1, far: 300 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03;
+scene.add(new THREE.HemisphereLight(0xf2f6ff, 0x5a5a3c, 1.0));
+const sun = new THREE.DirectionalLight(0xfff1d6, 2.0); sun.position.set(-40, 70, 30); sun.castShadow = true;
+sun.shadow.mapSize.set(MOBILE ? 1024 : 2048, MOBILE ? 1024 : 2048); Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 10, far: 200 }); sun.shadow.bias = -0.0008;
 scene.add(sun, sun.target);
-// небо с солнцем и отражения от него
-const SUN_DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - 42), THREE.MathUtils.degToRad(312));
-const sky = new Sky(); sky.scale.setScalar(4000); { const u = sky.material.uniforms; u.turbidity.value = 6; u.rayleigh.value = 1.6; u.mieCoefficient.value = 0.006; u.mieDirectionalG.value = 0.82; u.sunPosition.value.copy(SUN_DIR); } scene.add(sky);
-{ const pm = new THREE.PMREMGenerator(renderer), sc = new THREE.Scene(), s2 = new Sky(); s2.scale.setScalar(4000); for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG', 'sunPosition']) s2.material.uniforms[k].value = sky.material.uniforms[k].value; sc.add(s2); scene.environment = pm.fromScene(sc).texture; }
-// фотофактуры
-const TL = new THREE.TextureLoader(), texCache = {};
-function tex(name, srgb = true) { const k = name + srgb; if (texCache[k]) return texCache[k]; const t = TL.load('tex/' + name + '.jpg'); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MOBILE ? 2 : 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace; return (texCache[k] = t); }
-function TM(name, o = {}) { return new THREE.MeshStandardMaterial(Object.assign({ map: tex(name), normalMap: tex(name + '_n', false), roughness: 0.92, metalness: 0 }, o)); }
-// постобработка: мягкие тени в углах только на компьютере
-let composer = null;
-const QQ = new URLSearchParams(location.search).get('q'), HIGHQ = QQ ? QQ === 'high' : !MOBILE;
-function setupPost() { if (!HIGHQ) return; composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera)); const ao = new GTAOPass(scene, camera, innerWidth, innerHeight); ao.blendIntensity = 0.8; ao.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.5, thickness: 1.2, scale: 1.1 }); composer.addPass(ao); const fp = new RenderPass(fx, camera); fp.clear = false; composer.addPass(fp); composer.addPass(new OutputPass()); }
-renderer.autoClear = false;
-function render() { if (composer) composer.render(); else { renderer.clear(); renderer.render(scene, camera); renderer.render(fx, camera); } }
 
 const M = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, flatShading: true, roughness: 0.85 }, o));
-const MAT = { wall: TM('plaster'), white: TM('plaster', { color: 0xf4efe4 }), terra: TM('roof_tile', { roughness: 0.75 }), red: TM('roof_tile', { roughness: 0.75, color: 0xd9b0a0 }), slate: TM('roof_slate', { roughness: 0.6 }), stone: TM('stonewall'), stoneL: TM('stonewall', { color: 0xe8e2d6 }), timber: TM('wood', { roughness: 0.8 }), dark: M(0x3a3f46),
-  pine: TM('needles', { roughness: 0.95 }), leaf: TM('leaves', { roughness: 0.95 }), bark: TM('bark'), thatch: TM('thatch'), crop: TM('field', { color: 0xe6d690, roughness: 1 }), gold: M(0xe2b54e, { emissive: 0x6a4a10, emissiveIntensity: 0.5 }), copper: M(0xc77b3e, { emissive: 0x3a1a08, emissiveIntensity: 0.3 }),
-  rock: TM('rock', { color: 0xffffff, normalScale: new THREE.Vector2(0.6, 0.6) }), field: TM('field'), deer: M(0x8a5a32), berry: M(0xb8343a), alarm: M(0xe0533d, { emissive: 0x801a10, emissiveIntensity: 0.6 }), ghostOk: new THREE.MeshBasicMaterial({ color: 0x9fd18b, transparent: true, opacity: 0.45, depthWrite: false }), ghostBad: new THREE.MeshBasicMaterial({ color: 0xf08a72, transparent: true, opacity: 0.45, depthWrite: false }) };
+const MAT = { wall: M(0xe9dfc6), white: M(0xefe6d2), terra: M(0xc0643a), red: M(0xa8432f), slate: M(0x4b5a78), stone: M(0xb8b2a2), timber: M(0x6b4a2e), dark: M(0x3a3f46),
+  pine: M(0x3f6b3a), leaf: M(0x5a8a45), gold: M(0xe2b54e, { emissive: 0x6a4a10, emissiveIntensity: 0.5 }), copper: M(0xc77b3e, { emissive: 0x3a1a08, emissiveIntensity: 0.3 }),
+  rock: M(0xa9a291), field: M(0xd4be5e), deer: M(0x8a5a32), berry: M(0xb8343a), alarm: M(0xe0533d, { emissive: 0x801a10, emissiveIntensity: 0.6 }), ghostOk: new THREE.MeshBasicMaterial({ color: 0x9fd18b, transparent: true, opacity: 0.45, depthWrite: false }), ghostBad: new THREE.MeshBasicMaterial({ color: 0xf08a72, transparent: true, opacity: 0.45, depthWrite: false }) };
 const tmp = new THREE.Object3D();
 function inst(geo, mat, n, shadow = true) { const m = new THREE.InstancedMesh(geo, mat, Math.max(1, n)); m.castShadow = shadow; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; world.add(m); for (let i = 0; i < m.count; i++) { tmp.position.set(0, -50, 0); tmp.scale.setScalar(0); tmp.updateMatrix(); m.setMatrixAt(i, tmp.matrix); } return m; }
 function setI(m, i, x, y, z, s, ry = 0, sy) { tmp.position.set(x, y, z); tmp.rotation.set(0, ry, 0); tmp.scale.set(s, sy ?? s, s); tmp.updateMatrix(); m.setMatrixAt(i, tmp.matrix); }
@@ -343,35 +323,34 @@ const hAt = (k) => Math.max(S.h[k], 0);
 
 let world, terrain, colAttr, V; // V — визуальные объекты
 function buildWorld() {
-  fx.clear(); if (world) { scene.remove(world); world.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+  if (world) { scene.remove(world); world.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
   world = new THREE.Group(); scene.add(world); V = {};
-  // рельеф: сглаженная сетка, фактуры смешиваются по высоте, склону и данным клеток
-  buildTerrain();
+  // рельеф: по 2 треугольника на клетку, чтобы цвет был ровно поклеточным
+  const pos = new Float32Array(N * N * 18), col = new Float32Array(N * N * 18);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const k = j * N + i, H = (a, b) => S.H[b * (N + 1) + a], x0 = i - HALF, z0 = j - HALF;
+    const a = [x0, H(i, j), z0], b = [x0 + 1, H(i + 1, j), z0], c = [x0, H(i, j + 1), z0 + 1], d = [x0 + 1, H(i + 1, j + 1), z0 + 1];
+    [a, c, b, b, c, d].forEach((p, q) => pos.set(p, k * 18 + q * 3)); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); colAttr = new THREE.BufferAttribute(col, 3); g.setAttribute('color', colAttr); g.computeVertexNormals();
+  terrain = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 })); terrain.receiveShadow = true; world.add(terrain);
   // бока доски
-  const sk = TM('dirt', { side: THREE.DoubleSide, color: 0x8a7a66 }), pts = [];
+  const sk = M(0x5e4f39, { side: THREE.DoubleSide, roughness: 1 }), pts = [];
   const edge = [(t) => [t, 0], (t) => [N, t], (t) => [t, N], (t) => [0, t]];
   for (const f of edge) for (let q = 0; q < N; q++) { const [i1, j1] = f(q), [i2, j2] = f(q + 1), y1 = S.H[j1 * (N + 1) + i1], y2 = S.H[j2 * (N + 1) + i2], x1 = i1 - HALF, z1 = j1 - HALF, x2 = i2 - HALF, z2 = j2 - HALF;
     pts.push(x1, -4, z1, x2, -4, z2, x2, y2, z2, x1, -4, z1, x2, y2, z2, x1, y1, z1); }
   const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); sg.computeVertexNormals(); world.add(new THREE.Mesh(sg, sk));
-  { const wn = tex('water_n', false), wn2 = wn.clone(); wn2.needsUpdate = true; wn.repeat.set(40, 40); wn2.repeat.set(17, 17); V.wn = [wn, wn2];
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(N, N), new THREE.MeshPhysicalMaterial({ color: 0x1f3d44, roughness: 0.06, metalness: 0, normalMap: wn, normalScale: new THREE.Vector2(0.35, 0.35), clearcoat: 1, clearcoatRoughness: 0.12, clearcoatNormalMap: wn2, clearcoatNormalScale: new THREE.Vector2(0.25, 0.25), transparent: true, opacity: 0.93 }));
-    water.material.onBeforeCompile = (sh) => { sh.uniforms.mask = { value: V.mask }; sh.uniforms.HALF = { value: HALF }; sh.uniforms.NN = { value: N };
-      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWP = (modelMatrix * vec4(position, 1.0)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D mask; uniform float HALF; uniform float NN; varying vec3 vWP;')
-        .replace('#include <fog_fragment>', 'float fw = smoothstep(0.15, 0.85, texture2D(mask, (vWP.xz + HALF) / NN).a); gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.018, 0.022, 0.028), fw); gl_FragColor.a = mix(gl_FragColor.a, 1.0, fw);\n#include <fog_fragment>'); };
-    water.rotation.x = -Math.PI / 2; water.position.y = 0.02; water.receiveShadow = true; world.add(water); }
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(N, N), M(0x4f8fb0, { roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.85, flatShading: false })); water.rotation.x = -Math.PI / 2; water.position.y = 0.02; world.add(water);
   // деревья: по 2 места на лесную клетку
   const F = S.forestList.length * 2;
-  { const tg = new THREE.CylinderGeometry(0.09, 0.16, 1.4, 7); tg.translate(0, 0.7, 0); V.trunk = inst(tg, MAT.bark, F); }
-  V.pine = inst(canopyGeo(5, true), MAT.pine, F);
-  V.leaf = inst(canopyGeo(2, false), MAT.leaf, F);
-  { const c = new THREE.Color(); for (let q = 0; q < F; q++) { c.setHSL(0.24 + (ihash(q, 3, 9) - 0.5) * 0.06, 0.45, 0.82 + ihash(q, 4, 9) * 0.32); V.leaf.setColorAt(q, c); c.setHSL(0.3 + (ihash(q, 5, 9) - 0.5) * 0.04, 0.4, 0.85 + ihash(q, 6, 9) * 0.25); V.pine.setColorAt(q, c); } }
+  V.trunk = inst(new THREE.CylinderGeometry(0.08, 0.11, 0.6, 5), MAT.timber, F);
+  V.pine = inst(new THREE.ConeGeometry(0.42, 1.25, 6), MAT.pine, F);
+  V.leaf = inst(new THREE.IcosahedronGeometry(0.48, 0), MAT.leaf, F);
   V.stump = inst(new THREE.CylinderGeometry(0.13, 0.16, 0.2, 6), MAT.timber, S.forestList.length, false);
   V.treeQ = new Int8Array(S.forestList.length).fill(-2);
   // камни, руда, золото
   V.rockList = []; V.oreList = []; V.goldList = [];
   for (let k = 0; k < N * N; k++) { if (S.stoneAcc0[k] > 0 && ihash(k, 3, S.seed) < 0.55) V.rockList.push(k); if (S.copperAcc0[k] > 0) V.oreList.push(k); if (S.gold0[k] > 0 && ihash(k, 8, S.seed) < 0.5) V.goldList.push(k); }
-  V.rock = inst((() => { const g = new THREE.DodecahedronGeometry(0.45, 1); jitter(g, 0.12, 9); return g; })(), MAT.rock, V.rockList.length);
+  V.rock = inst(new THREE.DodecahedronGeometry(0.45, 0), MAT.rock, V.rockList.length);
   V.ore = inst(new THREE.OctahedronGeometry(0.28, 0), MAT.copper, V.oreList.length);
   V.goldM = inst(new THREE.OctahedronGeometry(0.3, 0), MAT.gold, V.goldList.length);
   V.deerList = S.forestList.filter((k) => ihash(k, 9, S.seed) < 0.1); V.deer = inst(new THREE.BoxGeometry(0.55, 0.32, 0.22), MAT.deer, V.deerList.length);
@@ -379,9 +358,9 @@ function buildWorld() {
   V.berry = inst(new THREE.IcosahedronGeometry(0.22, 0), MAT.berry, V.berryList.length, false);
   V.border = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.18, 0.16), new THREE.MeshBasicMaterial({ color: 0xffffff }), 6000); V.border.count = 0; V.border.frustumCulled = false; world.add(V.border);
   V.bld = new THREE.Group(); world.add(V.bld);
-  V.roads = null;
+  V.roads = inst(new THREE.BoxGeometry(1.0, 0.08, 1.0), M(0xb9a57e), N * N, false); V.roads.receiveShadow = true;
   V.bridges = inst(new THREE.BoxGeometry(1.0, 0.14, 0.9), MAT.timber, N * N, false);
-  V.carriers = inst(new THREE.BoxGeometry(0.75, 0.28, 0.48), MAT.timber, 96, false); V.loads = inst(new THREE.BoxGeometry(0.55, 0.26, 0.38), M(0xffffff), 96, false); V.wheels = inst(new THREE.CylinderGeometry(0.17, 0.17, 0.6, 8), MAT.dark, 96, false); V.icons = []; for (let q = 0; q < 96; q++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); sp.scale.set(0.9, 0.9, 1); sp.visible = false; fx.add(sp); V.icons.push(sp); }
+  V.carriers = inst(new THREE.BoxGeometry(0.75, 0.28, 0.48), MAT.timber, 96, false); V.loads = inst(new THREE.BoxGeometry(0.55, 0.26, 0.38), M(0xffffff), 96, false); V.wheels = inst(new THREE.CylinderGeometry(0.17, 0.17, 0.6, 8), MAT.dark, 96, false); V.icons = []; for (let q = 0; q < 96; q++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); sp.scale.set(0.9, 0.9, 1); sp.visible = false; world.add(sp); V.icons.push(sp); }
   V.ring = new THREE.Mesh(new THREE.RingGeometry(1, 1.15, 48), new THREE.MeshBasicMaterial({ color: 0xe2b54e, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide })); V.ring.rotation.x = -Math.PI / 2; V.ring.visible = false; world.add(V.ring);
   V.ghost = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.9, 0.9), MAT.ghostOk); V.ghost.visible = false; world.add(V.ghost);
   V.ghostRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.12, 48), MAT.ghostOk); V.ghostRing.rotation.x = -Math.PI / 2; V.ghostRing.visible = false; world.add(V.ghostRing);
@@ -417,19 +396,12 @@ function goodsTiles() { if (!S.moodTile) S.moodTile = new Float32Array(N * N); S
   for (const b of S.buildings) if (b.done && BUILD[b.type] && BUILD[b.type].recipe && (b.missing || !b.conn || b.w === 0)) for (const k of tilesIn(b.i, b.j, 1.5)) S.moodTile[k] = 0; }
 function ageTiles() { if (!S.moodTile) S.moodTile = new Float32Array(N * N); S.moodTile.fill(-1);
   for (const b of S.buildings) { if (!b.done || b.type === 'ruin') continue; const v = MONUMENT[b.type] ? 85 : clamp(((b.cond ?? 100) - 30) - 35 * (S.era - (b.era || 0)), 0, 100); for (const k of tilesIn(b.i, b.j, spanOf(b.type) * 1.5 + 0.5)) S.moodTile[k] = v; } }
-function overlayAt(k, o) {
-  if (!S.explored[k]) { o[3] = 0; return; }
-  if (layer > 0) { tileColor(k, o); o[3] = layer === 2 ? 0.75 : 0.68; return; }
-  if (S.owned[k] > 1 && S.nat[S.owned[k] - 1]) { const c = new THREE.Color(S.nat[S.owned[k] - 1].color); o[0] = c.r; o[1] = c.g; o[2] = c.b; o[3] = 0.14; return; }
-  o[3] = 0; }
-const _o = [0, 0, 0, 0];
-function recolor() { if (layer === 3) moodTiles(); if (layer === 4) goodsTiles(); if (layer === 5) ageTiles(); if (!V || !V.over) return; const d = V.over.image.data; const md = V.mask.image.data; for (let k = 0; k < N * N; k++) { md[k * 4 + 1] = 0; md[k * 4 + 3] = S.explored[k] ? 0 : 255; } for (const b of S.buildings.concat(S.others || [])) if (b.done && FIELD_T[b.type] && S.explored[b.j * N + b.i]) setField(b, true); V.mask.needsUpdate = true;
-  for (let k = 0; k < N * N; k++) { overlayAt(k, _o); d[k * 4] = _o[0] * 255; d[k * 4 + 1] = _o[1] * 255; d[k * 4 + 2] = _o[2] * 255; d[k * 4 + 3] = _o[3] * 255; } V.over.needsUpdate = true; }
+function recolor() { if (layer === 3) moodTiles(); if (layer === 4) goodsTiles(); if (layer === 5) ageTiles(); const a = colAttr.array; for (let k = 0; k < N * N; k++) { tileColor(k, _c); for (let q = 0; q < 6; q++) a.set(_c, k * 18 + q * 3); } colAttr.needsUpdate = true; }
 
 function updateTrees(force) {
   let ch = false;
   S.forestList.forEach((k, n) => {
-    const w = S.wood[k], cap = S.woodCap[k], vis = S.explored[k] && cap > 0 && !S.road[k], q = vis ? Math.round(w / cap * 12) : (cap > 0 ? -1 : -3);
+    const w = S.wood[k], cap = S.woodCap[k], vis = S.explored[k] && cap > 0, q = vis ? Math.round(w / cap * 12) : (cap > 0 ? -1 : -3);
     if (!force && q === V.treeQ[n]) return; V.treeQ[n] = q; ch = true;
     const i = k % N, j = (k / N) | 0;
     for (let s = 0; s < 2; s++) {
@@ -438,10 +410,9 @@ function updateTrees(force) {
       const part = s === 0 ? clamp(w / (cap * 0.5)) : clamp((w - cap * 0.5) / (cap * 0.5));
       const sc = !vis || part <= 0.02 ? 0 : (0.35 + 0.65 * part) * (0.85 + 0.3 * ihash(k, s, 5));
       const pine = ihash(k, s + 7, S.seed) < 0.55;
-      const ts = sc * 0.38;
-      setI(V.trunk, id, x, y - 0.03, z, ts);
-      setI(V.pine, id, x, y - 0.03, z, pine ? ts : 0, ihash(k, s, 1) * 6, ts * 1.05);
-      setI(V.leaf, id, x, y - 0.03, z, pine ? 0 : ts, ihash(k, s, 1) * 6, ts);
+      setI(V.trunk, id, x, y + 0.3 * sc, z, sc);
+      setI(V.pine, id, x, y + (0.6 + 0.62) * sc, z, pine ? sc : 0, ihash(k, s, 1) * 6);
+      setI(V.leaf, id, x, y + 1.05 * sc, z, pine ? 0 : sc, ihash(k, s, 1) * 6, sc * 1.15);
     }
     const stump = vis && S.cut[k] && w < cap * 0.25;
     if (cap <= 0) { for (let s = 0; s < 2; s++) { setI(V.trunk, n * 2 + s, 0, -50, 0, 0); setI(V.pine, n * 2 + s, 0, -50, 0, 0); setI(V.leaf, n * 2 + s, 0, -50, 0, 0); } }
@@ -450,7 +421,7 @@ function updateTrees(force) {
   if (ch) [V.trunk, V.pine, V.leaf, V.stump].forEach((m) => { m.instanceMatrix.needsUpdate = true; }); }
 function updateDeposits(t) {
   V.rockList.forEach((k, n) => { const f = S.stoneAcc[k] / S.stoneAcc0[k], vis = S.explored[k] && f > 0.01; const i = k % N, j = (k / N) | 0;
-    setI(V.rock, n, wx(i) + (ihash(k, 4, 1) - 0.5) * 0.5, hAt(k) + 0.15, wz(j) + (ihash(k, 5, 1) - 0.5) * 0.5, vis ? (0.5 + 0.9 * f) * 0.72 : 0, ihash(k, 6, 1) * 6, vis ? (0.4 + 0.6 * f) * 0.55 : 0); });
+    setI(V.rock, n, wx(i) + (ihash(k, 4, 1) - 0.5) * 0.5, hAt(k) + 0.15, wz(j) + (ihash(k, 5, 1) - 0.5) * 0.5, vis ? 0.5 + 0.9 * f : 0, ihash(k, 6, 1) * 6, vis ? (0.4 + 0.6 * f) * 0.8 : 0); });
   V.oreList.forEach((k, n) => { const f = S.copperAcc[k] / S.copperAcc0[k], vis = S.explored[k] && f > 0.01; const i = k % N, j = (k / N) | 0; setI(V.ore, n, wx(i) + 0.2, hAt(k) + 0.25, wz(j) - 0.15, vis ? 0.5 + 0.8 * f : 0, k); });
   V.goldList.forEach((k, n) => { const f = S.gold[k] / S.gold0[k], vis = S.explored[k] && f > 0.01; const i = k % N, j = (k / N) | 0; setI(V.goldM, n, wx(i) - 0.15, hAt(k) + 0.3 + Math.sin(t * 2 + k) * 0.04, wz(j) + 0.2, vis ? 0.6 + 0.9 * f : 0, t * 0.8 + k); });
   V.deerList.forEach((k, n) => { const vis = S.explored[k] && S.game[k] > 1.1 * RICH; const i = k % N, j = (k / N) | 0, ph = t * 0.35 + k;
@@ -471,11 +442,10 @@ function updateBorder() {
 
 // ----- здания -----
 function bmesh(geo, mat, x, y, z, g) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; g.add(m); return m; }
-function boxGeo(w, h, d) { const g = new THREE.BoxGeometry(w, h, d), uv = g.attributes.uv, p = g.attributes.position, nn = g.attributes.normal; for (let i = 0; i < uv.count; i++) { const ax = Math.abs(nn.getX(i)), ay = Math.abs(nn.getY(i)); uv.setXY(i, (ax > 0.5 ? p.getZ(i) : p.getX(i)) * 0.9, (ay > 0.5 ? p.getZ(i) : p.getY(i)) * 0.9); } return g; }
-const box = (w, h, d, mat, x, y, z, g) => bmesh(boxGeo(w, h, d), mat, x, y + h / 2, z, g);
+const box = (w, h, d, mat, x, y, z, g) => bmesh(new THREE.BoxGeometry(w, h, d), mat, x, y + h / 2, z, g);
 function roof(w, d, h, mat, y, g) { const r = bmesh(new THREE.ConeGeometry(Math.max(w, d) * 0.75, h, 4), mat, 0, y + h / 2, 0, g); r.rotation.y = Math.PI / 4; r.scale.set(w / Math.max(w, d), 1, d / Math.max(w, d)); return r; }
 function flag(g, color, x = 0.45, z = 0.45, hgt = 1.8) { box(0.05, hgt, 0.05, MAT.timber, x, 0, z, g); box(0.45, 0.28, 0.03, M(color), x + 0.24, hgt - 0.35, z, g); }
-const ERA_WALL = [TM('plaster', { color: 0xd8c49a }), TM('plaster'), TM('plaster', { color: 0xf2ece0 })], ERA_ROOF = [[TM('thatch'), TM('thatch'), TM('thatch', { color: 0xe8dcc0 })], [TM('roof_tile', { roughness: 0.75 }), TM('roof_tile', { roughness: 0.75 }), TM('roof_tile', { roughness: 0.75, color: 0xd9b0a0 })], [TM('roof_slate'), TM('roof_slate', { color: 0xcfd6e6 }), TM('roof_slate')]];
+const ERA_WALL = [M(0xd8c49a), M(0xefe6d2), M(0xe9dfc6)], ERA_ROOF = [[M(0x9a7a3a), M(0xa88a48), M(0xb49a5a)], [M(0xc0643a), M(0xc0643a), M(0xa8432f)], [M(0x4b5a78), M(0x3f4a62), M(0x4b5a78)]];
 function makeDistrict(type, lvl, era = 0) {
   const g = new THREE.Group(), base = { res: 0x9fae7a, agri: 0xcdb45a, craft: 0xa59b88, market: 0xd7b28c, temple: 0xe6e0d0, military: 0x8f8a7c }[type];
   box(2.9, 0.06, 2.9, M(base), 0, 0, 0, g);
@@ -519,7 +489,7 @@ function makeBuilding(type) {
     case 'hunter': box(0.8, 0.55, 0.7, MAT.wall, 0, 0, 0, g); roof(0.9, 0.8, 0.45, M(0x4e6b3a), 0.55, g); box(0.5, 0.05, 0.3, MAT.deer, 0.55, 0.5, 0.4, g); break;
     case 'fisher': box(0.8, 0.55, 0.7, MAT.wall, 0, 0, 0, g); roof(0.9, 0.8, 0.45, MAT.slate, 0.55, g); const bt = box(0.9, 0.18, 0.35, MAT.timber, 0.6, 0, 0.55, g); bt.rotation.y = 0.5; break;
     case 'gatherer': box(0.7, 0.5, 0.6, MAT.wall, 0, 0, 0, g); roof(0.8, 0.7, 0.4, MAT.terra, 0.5, g); bmesh(new THREE.CylinderGeometry(0.2, 0.15, 0.25, 8), MAT.timber, 0.5, 0.12, 0.35, g); bmesh(new THREE.IcosahedronGeometry(0.14, 0), MAT.berry, 0.5, 0.3, 0.35, g); break;
-    case 'farm': for (let q = 0; q < 6; q++) box(2.5, 0.1, 0.26, MAT.crop, 0, -0.02, -1.15 + q * 0.46, g); box(0.7, 0.55, 0.6, MAT.wall, 0.75, 0.08, 0.8, g); roof(0.8, 0.7, 0.4, MAT.red, 0.63, g); break;
+    case 'farm': box(2.6, 0.08, 2.6, MAT.field, 0, 0, 0, g); for (let q = 0; q < 5; q++) box(2.4, 0.12, 0.12, M(0xb69c3e), 0, 0.06, -1 + q * 0.5, g); box(0.7, 0.55, 0.6, MAT.wall, 0.75, 0.08, 0.8, g); roof(0.8, 0.7, 0.4, MAT.red, 0.63, g); break;
     case 'city': box(3, 0.2, 3, MAT.stone, 0, 0, 0, g); box(1.6, 1.1, 1.4, MAT.white, 0, 0.2, 0, g); roof(1.8, 1.6, 0.7, MAT.terra, 1.3, g); flag(g, '#E2B54E', 1.1, 1.1, 2.4); break;
     case 'admin': box(1.2, 0.9, 0.9, MAT.white, 0, 0, 0, g); for (let q = 0; q < 3; q++) box(0.1, 0.8, 0.1, MAT.white, -0.4 + q * 0.4, 0, 0.5, g); roof(1.3, 1, 0.45, MAT.slate, 0.9, g); flag(g, '#3e6bb0', 0.5, 0.4, 1.8); break;
     case 'well': bmesh(new THREE.CylinderGeometry(0.35, 0.38, 0.4, 10), MAT.stone, 0, 0.2, 0, g); for (const dx of [-0.3, 0.3]) box(0.06, 0.7, 0.06, MAT.timber, dx, 0.4, 0, g); box(0.7, 0.06, 0.06, MAT.timber, 0, 1.08, 0, g); break;
@@ -533,7 +503,7 @@ function makeBuilding(type) {
       const col = { butcher: 0x8a3a2e, weaver: 0x6a7fb0, tailor: 0x8a5ab0, carpenter: 0x8a6440, sawmill: 0x6b4a2e, winery: 0x6a2a4a, jeweler: 0xe2b54e, armory: 0x4b5a78 }[type];
       box(1, 0.6, 0.8, MAT.wall, 0, 0, 0, g); roof(1.1, 0.9, 0.42, M(col), 0.6, g); box(0.3, 0.25, 0.3, M(col), 0.55, 0, 0.45, g); break; }
     case 'wonder': for (let q = 0; q < 4; q++) box(2.9 - q * 0.6, 0.45, 2.9 - q * 0.6, MAT.stone, 0, q * 0.45, 0, g); box(0.6, 0.7, 0.6, MAT.white, 0, 1.8, 0, g); bmesh(new THREE.ConeGeometry(0.45, 0.7, 4), MAT.gold, 0, 2.85, 0, g); break;
-    case 'settle': for (const [x, z] of [[-0.45, -0.35], [0.45, -0.2], [0, 0.45]]) { const hg = new THREE.Group(); hg.position.set(x, 0, z); hg.rotation.y = x * 2; g.add(hg); box(0.55, 0.38, 0.5, ERA_WALL[0], 0, 0, 0, hg); roof(0.65, 0.6, 0.42, MAT.thatch, 0.38, hg); } box(0.08, 0.3, 0.08, MAT.timber, 0.6, 0, 0.55, g); break;
+    case 'settle': for (const [x, z] of [[-0.45, -0.35], [0.45, -0.2], [0, 0.45]]) { const hg = new THREE.Group(); hg.position.set(x, 0, z); hg.rotation.y = x * 2; g.add(hg); box(0.55, 0.38, 0.5, M(0xd8c49a), 0, 0, 0, hg); roof(0.65, 0.6, 0.42, M(0x9a7a3a), 0.38, hg); } box(0.08, 0.3, 0.08, MAT.timber, 0.6, 0, 0.55, g); break;
     case 'outpost': bmesh(new THREE.CylinderGeometry(0.45, 0.55, 1.8, 8), MAT.stone, 0, 0.9, 0, g); bmesh(new THREE.ConeGeometry(0.6, 0.7, 8), MAT.red, 0, 2.15, 0, g); flag(g, '#E2B54E', 0, 0, 3.1); break; }
   const al = bmesh(new THREE.OctahedronGeometry(0.2, 0), MAT.alarm, 0, 2.2, 0, g); al.visible = false; g.userData.alarm = al;
   return g; }
@@ -642,52 +612,8 @@ function paintRoad(k, remove) {
   if (S.woodCap[k] > 0) { S.wood[k] = 0; S.woodCap[k] = 0; S.game[k] = 0; S.berriesCap[k] = 0; S.berries[k] = 0; V.treeQ.fill(-2); }
   S.road[k] = 1; drawRoad(k); return true; }
 function drawRoad(k) { const i = k % N, j = (k / N) | 0, on = S.road[k], river = S.type[k] === 1;
-  if (V.mask) { V.mask.image.data[k * 4] = on && !river ? 255 : 0; V.mask.needsUpdate = true; } if (V.treeQ) V.treeQ.fill(-2); setI(V.bridges, k, wx(i), 0.22, wz(j), on && river ? 1 : 0, 0, 1); V.bridges.instanceMatrix.needsUpdate = true; }
-function setField(b, on) { if (!V.mask) return; for (const k of tilesIn(b.i, b.j, b.type === 'agri' ? 1.5 : 1.2)) V.mask.image.data[k * 4 + 1] = on ? 255 : 0; V.mask.needsUpdate = true; }
-const FIELD_T = { farm: 1, agri: 1, vineyard: 1 };
-function jitter(g, a, seed) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const k = Math.round(p.getX(i) * 50) * 31 + Math.round(p.getY(i) * 50) * 17 + Math.round(p.getZ(i) * 50); p.setXYZ(i, p.getX(i) + (ihash(k, 1, seed) - 0.5) * a, p.getY(i) + (ihash(k, 2, seed) - 0.5) * a, p.getZ(i) + (ihash(k, 3, seed) - 0.5) * a); } g.computeVertexNormals(); }
-function canopyGeo(seed, pine) {
-  if (pine) { const parts = []; for (let q = 0; q < 4; q++) { const c = new THREE.ConeGeometry(0.95 - q * 0.18, 1.1, 9, 2); c.translate(0, 0.9 + q * 0.62, 0); jitter(c, 0.07, seed + q); parts.push(c); } return mergeGeometries(parts); }
-  const parts = []; for (let q = 0; q < 5; q++) { const g = new THREE.IcosahedronGeometry(0.62 + ihash(seed, q, 1) * 0.3, 2); const a = q / 5 * 6.28 + ihash(seed, q, 2), r = q ? 0.48 : 0; g.translate(Math.cos(a) * r, 1.55 + ihash(seed, q, 3) * 0.5 + (q ? 0 : 0.35), Math.sin(a) * r); jitter(g, 0.12, seed * 7 + q); parts.push(g); }
-  const g = mergeGeometries(parts); const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) * 0.9 + p.getZ(i) * 0.4, p.getY(i) * 0.9); return g; }
-function buildTerrain() {
-  const SUB = MOBILE ? 2 : 3, n = N * SUB + 1, pos = new Float32Array(n * n * 3), uv = new Float32Array(n * n * 2), w1 = new Float32Array(n * n * 4), w2 = new Float32Array(n * n * 4), idx = new Uint32Array(N * SUB * N * SUB * 6);
-  const Hb = (x, z) => { const i = Math.min(N - 1, Math.floor(x)), j = Math.min(N - 1, Math.floor(z)), fx = x - i, fz = z - j, H = (a, b) => S.H[b * (N + 1) + a]; return H(i, j) * (1 - fx) * (1 - fz) + H(i + 1, j) * fx * (1 - fz) + H(i, j + 1) * (1 - fx) * fz + H(i + 1, j + 1) * fx * fz; };
-  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = i / SUB, z = j / SUB, k = j * n + i; pos.set([x - HALF, Hb(x, z), z - HALF], k * 3); uv.set([(x - HALF) / 4, -(z - HALF) / 4], k * 2); }
-  let q = 0; for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.set([a, c, b, b, c, d], q); q += 6; }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
-  const nrm = g.attributes.normal.array, near = (x, z, R, f) => { for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) { const ii = Math.floor(x) + dx, jj = Math.floor(z) + dz; if (ii >= 0 && jj >= 0 && ii < N && jj < N && f(jj * N + ii)) return true; } return false; };
-  for (let k = 0; k < n * n; k++) { const x = pos[k * 3] + HALF, y = pos[k * 3 + 1], z = pos[k * 3 + 2] + HALF, ti0 = Math.min(N - 1, Math.floor(x)), tj0 = Math.min(N - 1, Math.floor(z)), t = tj0 * N + ti0, slope = 1 - nrm[k * 3 + 1];
-    let rock = sstep(0.16, 0.32, slope) + (S.type[t] === 4 ? 0.55 : 0);
-    const snow = sstep(10.2, 11.2, y + (fbm(x * 0.3, z * 0.3, 7) - 0.5) * 1.2);
-    const wet = near(x, z, 2, (kk) => S.type[kk] <= 1), sand = (wet ? 1 - sstep(0.35, 1.0, y) : 0) + (y < 0.02 ? 1 : 0);
-    let dirt = sstep(0.58, 0.78, fbm(x * 0.09, z * 0.09, 11)) * 0.5 + (S.woodCap[t] > 0 ? 0.3 : 0) + (S.clay[t] ? 0.4 : 0);
-    rock = clamp(rock); dirt = clamp(dirt); const grass = Math.max(0, 1 - rock - dirt - sand), sum = grass + dirt + rock + sand;
-    w1.set([grass / sum, dirt / sum, rock / sum, sand / sum], k * 4); w2.set([snow, S.fert0[t], 0, 0], k * 4); }
-  g.setAttribute('w1', new THREE.BufferAttribute(w1, 4)); g.setAttribute('w2', new THREE.BufferAttribute(w2, 4));
-  // маски по клеткам: дороги, поля и раскраска (туман, слои, границы)
-  const md = new Uint8Array(N * N * 4), od = new Uint8Array(N * N * 4);
-  V.mask = new THREE.DataTexture(md, N, N, THREE.RGBAFormat); V.mask.magFilter = THREE.LinearFilter; V.mask.minFilter = THREE.LinearFilter; V.mask.needsUpdate = true;
-  V.over = new THREE.DataTexture(od, N, N, THREE.RGBAFormat); V.over.magFilter = THREE.LinearFilter; V.over.minFilter = THREE.LinearFilter; V.over.needsUpdate = true;
-  const T = ['grass', 'dirt', 'rock', 'sand', 'field', 'road', 'snow'];
-  const m = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, map: tex('grass'), normalMap: tex('grass_n', false), normalScale: new THREE.Vector2(0.9, 0.9) });
-  m.onBeforeCompile = (sh) => {
-    for (const t of T) { sh.uniforms['t_' + t] = { value: tex(t) }; sh.uniforms['n_' + t] = { value: tex(t + '_n', false) }; } sh.uniforms.mask = { value: V.mask }; sh.uniforms.over = { value: V.over }; sh.uniforms.HALF = { value: HALF }; sh.uniforms.NN = { value: N };
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 w1; attribute vec4 w2; varying vec4 vW1; varying vec4 vW2; varying vec3 vWP;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvW1 = w1; vW2 = w2; vWP = (modelMatrix * vec4(position, 1.0)).xyz;');
-    const decl = T.map((t) => `uniform sampler2D t_${t}; uniform sampler2D n_${t};`).join('\n');
-    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\n${decl}\nuniform sampler2D mask; uniform sampler2D over; uniform float HALF; uniform float NN; varying vec4 vW1; varying vec4 vW2; varying vec3 vWP;
-      vec4 MK; vec4 OV;
-      vec3 terrainCol(vec2 p){ vec2 u=p/4.0; float macro=texture2D(t_grass,p/37.0).g; float macro2=texture2D(t_dirt,p/61.0).r;
-        vec3 gr = texture2D(t_grass,u*1.1).rgb*(0.8+0.5*macro); gr = mix(gr*vec3(1.12,1.0,0.7), gr, clamp(vW2.y*1.6,0.0,1.0));
-        vec3 c = gr*vW1.x + texture2D(t_dirt,u*1.3).rgb*vW1.y + texture2D(t_rock,u*0.6).rgb*vW1.z*(0.85+0.3*macro2) + texture2D(t_sand,u*1.2).rgb*vW1.w;
-        c = mix(c, texture2D(t_field,u*1.6).rgb, smoothstep(0.35,0.75,MK.g)); c = mix(c, texture2D(t_road,u*2.0).rgb, smoothstep(0.3,0.6,MK.r)*0.95); c = mix(c, texture2D(t_snow,u).rgb, vW2.x); return c; }
-      vec3 terrainN(vec2 p){ vec2 u=p/4.0; vec3 n = texture2D(n_grass,u*1.1).xyz*vW1.x + texture2D(n_dirt,u*1.3).xyz*vW1.y + texture2D(n_rock,u*0.6).xyz*vW1.z + texture2D(n_sand,u*1.2).xyz*vW1.w;
-        n = mix(n, texture2D(n_field,u*1.6).xyz, smoothstep(0.35,0.75,MK.g)); n = mix(n, texture2D(n_road,u*2.0).xyz, smoothstep(0.3,0.6,MK.r)); return n*2.0-1.0; }`)
-      .replace('#include <map_fragment>', 'vec2 tuv = (vWP.xz + HALF) / NN; MK = texture2D(mask, tuv); MK.a = texture2D(mask, tuv + (texture2D(t_dirt, vWP.xz / 7.0).rg - 0.5) * 1.6 / NN).a; OV = texture2D(over, tuv); diffuseColor.rgb *= terrainCol(vWP.xz); diffuseColor.rgb *= mix(1.0, 0.55, smoothstep(0.35, -0.2, vWP.y)); diffuseColor.rgb = mix(diffuseColor.rgb, OV.rgb, OV.a);')
-      .replace('vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;', 'vec3 mapN = terrainN(vWP.xz);')
-      .replace('#include <fog_fragment>', 'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.018, 0.022, 0.028), smoothstep(0.15, 0.85, MK.a) * 0.9);\n#include <fog_fragment>'); };
-  terrain = new THREE.Mesh(g, m); terrain.receiveShadow = true; world.add(terrain); colAttr = null; }
+  setI(V.roads, k, wx(i), (river ? 0.18 : hAt(k) + 0.04), wz(j), on && !river ? 1 : 0, 0, 1); setI(V.bridges, k, wx(i), 0.22, wz(j), on && river ? 1 : 0, 0, 1);
+  V.roads.instanceMatrix.needsUpdate = true; V.bridges.instanceMatrix.needsUpdate = true; }
 function isHomeTile(k) { const b = S.occ[k] >= 0 ? S.buildings[S.occ[k]] : null; return !!(b && b.done && (b.type === 'settle' || b.type === 'res' || b.type === 'center' || b.type === 'city')); }
 function recomputeConn() {
   // поиск в ширину от складов по дорогам: для каждой клетки дороги знаем шаг к ближайшему складу
@@ -960,7 +886,7 @@ function botEcon(nat) {
   for (const c of my) if (c.type === 'city' && c.done) { const r = Math.min(10, 6 + Math.floor((S.time - c.founded - 60) / 120)); if (r > c.r) { c.r = r; recomputeOwned(); } } }
 function botStep(dt) {
   for (const b of S.others) { if (b.type === 'ruin') continue; const nat = S.nat[b.owner]; if (!nat || !nat.alive) continue;
-    if (!b.done) { b.prog += dt / (b.build || 20); if (b.prog >= 1) { b.done = true; b.prog = 1; if (b.type === 'city' || b.type === 'outpost') { recomputeOwned(); recolor(); } else if (FIELD_T[b.type] && V && V.mask) setField(b, S.explored[b.j * N + b.i]); } continue; }
+    if (!b.done) { b.prog += dt / (b.build || 20); if (b.prog >= 1) { b.done = true; b.prog = 1; if (b.type === 'city' || b.type === 'outpost') { recomputeOwned(); recolor(); } } continue; }
     const d = BUILD[b.type]; if (!d || b.w <= 0) continue; const mul = DIFF[S.diff].prod * (nat.starve ? 0.5 : 1); b.cond = Math.max(0, (b.cond ?? 100) - dt / 60);
     if (d.recipe) { let n = d.rate / 60 * b.w * dt * mul; for (const [r, per] of Object.entries(d.recipe.in)) n = Math.min(n, (nat.res[r] || 0) / per); if (n > 0) { for (const [r, per] of Object.entries(d.recipe.in)) nat.res[r] -= n * per; for (const [r, k] of Object.entries(d.recipe.out)) nat.res[r] = (nat.res[r] || 0) + n * k; } b.rateEma = lerp(b.rateEma, n / dt * 60, 0.04); continue; }
     if (!(d.res || d.out)) continue; const amount = d.rate / 60 * b.w * dt * mul; let t = 0;
@@ -1275,7 +1201,7 @@ function step(dt) {
   // здания
   for (const b of S.buildings) {
     if (b.type === 'ruin') continue;
-    if (!b.done) { if (S.broke) continue; b.prog += dt / (b.build || 20); if (b.prog >= 1) { b.done = true; b.prog = 1; alloc(); if (FIELD_T[b.type] && V && V.mask) setField(b, true); if (b.type === 'outpost' || b.type === 'city') { recomputeOwned(); reveal(b.i, b.j, b.type === 'city' ? b.r + 3 : 9); recolor(); } recomputeConn(); msg('Построено: ' + BUILD[b.type].name.toLowerCase() + '.', 'good', b.k); } continue; }
+    if (!b.done) { if (S.broke) continue; b.prog += dt / (b.build || 20); if (b.prog >= 1) { b.done = true; b.prog = 1; alloc(); if (b.type === 'outpost' || b.type === 'city') { recomputeOwned(); reveal(b.i, b.j, b.type === 'city' ? b.r + 3 : 9); recolor(); } recomputeConn(); msg('Построено: ' + BUILD[b.type].name.toLowerCase() + '.', 'good', b.k); } continue; }
     const d = BUILD[b.type]; if (d && d.recipe) { workshopStep(b, d, dt); continue; } if (!d || !(d.res || d.out)) continue;
     b.eff = effAt(b.i, b.j, b) * wearMul(b);
     let taken = 0;
@@ -1591,7 +1517,6 @@ function snapshot() {
   const arrs = {}; for (const a of ARRS) arrs[a] = b64(new Uint8Array(S[a].buffer.slice(0)));
   const strip = (b) => { const o = {}; for (const [k, v] of Object.entries(b)) if (!SKIP.has(k)) o[k] = v; return o; };
   const plain = {}; for (const [k, v] of Object.entries(S)) { if (ARRS.includes(k) || ArrayBuffer.isView(v) || ['buildings', 'others', 'H', 'h', 'type', 'fert0', 'clay', 'river', 'forestList', 'fishList', 'startStats', 'scout'].includes(k) || SKIP.has(k)) continue; plain[k] = v; }
-  if (plain.units) plain.units = plain.units.map((u) => Object.assign({}, u, { city: u.city ? { ref: u.city.owner || 0, id: u.city.id } : null }));
   return JSON.stringify({ v: 1, seed: S.seed, arrs, plain, scout: S.scout && { x: S.scout.x, z: S.scout.z }, buildings: S.buildings.map(strip), others: S.others.map(strip) }); }
 async function saveGame(quiet) { if (!S || !S.started || S.over) return; try { const z = b64(await gz(snapshot())); try { localStorage.setItem(SAVE_KEY, z); } catch (e) {}
     if (TG && TG.CloudStorage) { const parts = []; for (let i = 0; i < z.length; i += 4000) parts.push(z.slice(i, i + 4000)); if (parts.length < 900) { parts.forEach((p, n) => TG.CloudStorage.setItem('s' + n, p)); TG.CloudStorage.setItem('sn', String(parts.length)); } }
@@ -1607,7 +1532,6 @@ async function loadGame() {
   const rebuild = (b) => { const d = BUILD[b.type] || {}; b.tiles = d.dist ? tilesIn(b.i, b.j, 1.5) : d.R ? tilesIn(b.i, b.j, d.R) : []; if (b.type === 'ruin') return b;
     b.mesh = d.dist ? makeDistrict(b.type, b.lvl || 1, b.era || 0) : makeBuilding(b.type); if (!bigOf(b.type)) b.mesh.scale.setScalar(1.45); b.mesh.position.set(wx(b.i), hAt(b.k), wz(b.j)); b.mesh.rotation.y = Math.round(ihash(b.i, b.j, 9) * 4) * Math.PI / 2; V.bld.add(b.mesh); if (b.owner) tintOwner(b); return b; };
   S.buildings = data.buildings.map(rebuild); S.others = data.others.map(rebuild);
-  for (const u of S.units || []) if (u.city && u.city.ref != null) { const r = u.city; u.city = (r.ref ? S.others : S.buildings).find((b) => b.id === r.id && (b.owner || 0) === r.ref) || null; }
   for (let k = 0; k < N * N; k++) if (S.road[k]) drawRoad(k);
   if (V.umesh) V.umesh.clear();
   recomputeOwned(); recomputeConn(); alloc(); recolor(); updateTrees(true); startEl.style.display = 'none'; rates = {}; prevRes = {};
@@ -1709,20 +1633,17 @@ function frame() {
     if (fly.dist) off.setLength(lerp(off.length(), fly.dist, k)); controls.target.copy(p); camera.position.copy(p).add(off); if (fly.t >= 1) fly = null; }
   controls.target.x = clamp(controls.target.x, -HALF, HALF); controls.target.z = clamp(controls.target.z, -HALF, HALF); controls.target.y = 0;
   const off = camera.position.clone().sub(controls.target).normalize(), want = CAM_OFF.clone().normalize(); if (off.distanceTo(want) > 1e-3) camera.position.copy(controls.target).add(want.multiplyScalar(camera.position.distanceTo(controls.target)));
-  sun.position.copy(controls.target).addScaledVector(SUN_DIR, 160); sun.target.position.copy(controls.target);
-  if (V && V.wn) { V.wn[0].offset.set(now * 0.012, now * 0.008); V.wn[1].offset.set(-now * 0.006, now * 0.011); }
-  controls.update(); render();
+  sun.position.set(controls.target.x - 40, 70, controls.target.z + 30); sun.target.position.copy(controls.target);
+  controls.update(); renderer.render(scene, camera);
   frames++; fpsT += dt; if (fpsT > 1) { window.__fps = frames / fpsT; frames = 0; fpsT = 0; }
   requestAnimationFrame(frame); }
 function viewOffset() { camera.aspect = innerWidth / innerHeight; const top = (document.querySelector('.top') || {}).offsetHeight || 0, bot = MOBILE ? 62 : 0; camera.setViewOffset(innerWidth, innerHeight, 0, (bot - top) / 2, innerWidth, innerHeight); camera.updateProjectionMatrix(); }
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); if (composer) composer.setSize(innerWidth, innerHeight); viewOffset(); });
-setupPost();
+addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); viewOffset(); });
 setTimeout(viewOffset, 300);
 
 newGame(20261205);
 requestAnimationFrame(frame);
 // для проверки и будущих ботов
-window.dbg = { S: () => S, road: (k) => paintRoad(k), flyTo, reveal: () => { for (let k = 0; k < N * N; k++) S.explored[k] = 1; recolor(); updateTrees(true); updateDeposits(0); }, place: (t, i, j) => place(t, i, j), city: () => citiesOf(0)[0] };
 window.game = { saveGame, loadGame, snapshot, sustainable, overUse, botThink, botsTick, recruit, spawnUnit, order, captureCity, declareWar, armyPower, citiesOf, selectAll, select: (id) => { selected = id == null ? null : { b: id }; renderSide(); }, findPath, has, scienceTick, addKnowledge, goodsTick, stockOf, alloc, payOf, deposit, financeTick, moodOf, topReasons, get S() { return S; }, begin, place, step, advance, setSpeed, flyTo, available, balance, canPlace, newGame, BUILD, paintRoad, recomputeConn, conditions, housing, upkeep };
 </script>
 </body>
